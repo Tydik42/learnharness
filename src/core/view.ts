@@ -226,7 +226,10 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 				if (block.type === "text") {
 					rest.push({ type: "text", id: `${m.id}-t${textN++}`, text: block.text, state: "done" });
 				} else if (block.type === "thinking") {
-					reasoning.push({ type: "reasoning", id: `${m.id}-r${reasoningN++}`, text: block.thinking, state: "done" });
+					const id = `${m.id}-r${reasoningN++}`;
+					// Opaque replay signatures have no learner-facing summary.
+					// Keep them in the native record, not as empty thinking rows.
+					if (block.thinking.trim()) reasoning.push({ type: "reasoning", id, text: block.thinking, state: "done" });
 				} else if (block.type === "toolCall") {
 					const part = toolPartOf(block, live, streamingMessage);
 					if ((QUESTION_TOOLS as readonly string[]).includes(block.name)) {
@@ -271,7 +274,8 @@ export function projectView(messages: readonly LhMessage[], live?: LiveTurnState
 				// shimmer as the placeholder it replaces — the handoff is
 				// seamless and the two can never double). Settled empty
 				// messages stay hidden (presentation-only).
-				if (live?.streamingIds.has(m.id)) {
+				// streamingIds also retains earlier, completed steps this turn.
+				if (streamingMessage && (assistant.stopReason === undefined || assistant.stopReason === "pending")) {
 					parts.push({ type: "reasoning", id: `${m.id}-r0`, text: "", state: "done" });
 				} else {
 					continue;
