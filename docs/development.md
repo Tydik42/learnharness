@@ -19,6 +19,20 @@ LH_DATA_DIR="$PWD/data" LH_AUTH_FILE="$PWD/auth.json" node .next/standalone/serv
 npm run desktop:dev    # Next dev + Electron pointed at localhost:3000
 ```
 
+`npm run dev`, `npm start`, and the generated standalone `server.js` start a web
+server; they do not open a desktop window. Open the printed URL in a browser, or
+connect the Electron shell to an already-running server from another terminal:
+
+```bash
+LH_DEV_URL=http://127.0.0.1:3000 ./node_modules/.bin/electron .
+```
+
+On POSIX systems, clear an inherited `ELECTRON_RUN_AS_NODE` if the surrounding
+launcher sets it: `env -u ELECTRON_RUN_AS_NODE LH_DEV_URL=http://127.0.0.1:3000
+./node_modules/.bin/electron .`. This opens the source build's separate dev shell;
+it does not start a second server. `npm run desktop:dev` is the combined development
+launcher and expects its server port to be available.
+
 The configuration uses `output: "standalone"`. The legacy `npm start` command
 invokes `next start`, which can start serving but prints Next's standalone
 warning. Use the generated `server.js` above for the standalone runtime. It

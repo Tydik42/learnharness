@@ -68,6 +68,17 @@ Prepare a fresh build with `npm run build` and `node scripts/build-server.mjs`.
 Use your existing absolute data/auth paths instead if they differ. The legacy
 `npm start` runs `next start`, which warns about this project's standalone output.
 
+Those commands start the web server only. To open the source build's Electron
+window while that server is running, use another terminal in the repository:
+
+```bash
+vpn-run env -u ELECTRON_RUN_AS_NODE LH_DEV_URL=http://127.0.0.1:3000 \
+  ./node_modules/.bin/electron .
+```
+
+The window connects to the existing server; no additional server or Codex login
+is started by this command.
+
 ## Implementation
 
 The shared engine factory routes `codex-cli` pins to the stream adapter. An
