@@ -34,6 +34,8 @@ import { effectiveSettings, stores } from "./stores.ts";
 import { searchAvailable, searchProvider } from "./search.ts";
 import { providerKeyPresent } from "./keys.ts";
 import { CLAUDE_CODE_PROVIDER } from "../core/contracts/claude-code.ts";
+import { CODEX_CLI_PROVIDER } from "../core/contracts/codex-cli.ts";
+import { refreshCodexCatalog } from "./codex-cli.ts";
 import {
 	extractionEnabled,
 	graphToolsEnabled,
@@ -85,7 +87,7 @@ import type {CallUsage} from "../core/contracts.ts";
 /** Fresh check only at new background-run admission; never cancel a run
  * already in progress when the opt-in is switched off. */
 function connectionBackgroundAllowed(provider: string): boolean {
-	return subscriptionBackgroundAllowed(provider) && (provider !== CLAUDE_CODE_PROVIDER || providerKeyPresent(provider));
+	return subscriptionBackgroundAllowed(provider) && (![CLAUDE_CODE_PROVIDER, CODEX_CLI_PROVIDER].includes(provider) || providerKeyPresent(provider));
 }
 
 function settlementErrorText(error: unknown): string {
@@ -245,6 +247,7 @@ export async function handleChatInput(
 	// persist (nothing durable changes); wake-pipeline turns ride the same
 	// path. The affected tier is strong — the conversation chain's own tier
 	// (a chat.model override still resolves through it).
+	await refreshCodexCatalog();
 	if (isSubscriptionProvider(conversation.provider)) {
 		await refreshConnectionCatalog(conversation.provider);
 		if (input.type === "steers" && !connectionBackgroundAllowed(conversation.provider)) {

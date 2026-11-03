@@ -1,0 +1,108 @@
+# Codex CLI
+
+LearnHarness can use an installed Codex CLI's existing ChatGPT login. This is
+separate from the built-in ChatGPT connection: enabling it does not open a browser,
+register another OAuth client, import credentials, or ask for an API key.
+
+## Setup
+
+1. Install Codex CLI **0.166.0 or later** on the machine running LearnHarness,
+   under the same operating-system user. Authenticate with ChatGPT in Codex
+   outside LearnHarness if it is not already signed in.
+2. Enable **Settings → Providers → External CLI → Codex CLI**. The provider is off
+   by default. **Check again** reads the CLI account state and available models;
+   it does not request a model response.
+3. Select discovered Codex models for the strong, cheap and vision slots, or
+   individual background roles. No model selections change automatically.
+
+Only the CLI's ChatGPT login is accepted. API-key, external-token and other
+account modes are refused before starting a thread. Your existing Codex plan
+limits apply, including background jobs. LearnHarness does not estimate a dollar
+price or promise additional quota. Account eligibility, model availability and
+managed CLI requirements still apply.
+
+The CLI must be discoverable through the server's `PATH` or common installation
+locations. Windows requires a directly executable `codex.exe`; shell-only `.cmd`
+launchers are excluded. GUI applications can have a different `PATH` from a
+terminal. Authentication remains in Codex's configured credential store, including
+its existing `CODEX_HOME` and token renewal.
+
+Switching the provider off prevents new admissions and preserves model pins. It
+does not sign out Codex or cancel already admitted work. Normal cancellation
+interrupts only the owning LearnHarness thread. Other CLI instances, including
+dictation integrations, retain their login and process state.
+
+## History and networking
+
+LearnHarness starts its own `codex app-server` process over private stdio, without
+a shell or public listener. All model operations use `ephemeral: true` threads.
+They do not become resumable Codex chats or appear in its thread history. The
+learning transcript remains in LearnHarness. Relevant context still goes to
+OpenAI; ephemeral threads do not mean offline processing or disable all native
+Codex diagnostic/telemetry behavior.
+
+The child inherits the launch environment, including `HTTP_PROXY`, `HTTPS_PROXY`,
+`ALL_PROXY`, `NO_PROXY` and their lowercase variants. A launcher such as `vpn-run`
+that exports these variables can wrap LearnHarness itself:
+
+```bash
+vpn-run npm run dev
+```
+
+For a desktop build, wrap its executable instead. Fully quit an existing desktop
+instance before relaunching: Electron's single-instance handling can activate the
+original process with its original environment. Bash aliases/functions do not
+apply to a direct executable spawn. An executable wrapper on `PATH` can be used
+when separate CLI routing is required; it must invoke the real binary by an
+absolute path to avoid recursion.
+
+## Implementation
+
+The shared engine factory routes `codex-cli` pins to the stream adapter. An
+app-owned App Server connection multiplexes independent ephemeral threads for
+foreground and background work, and shuts down after 30 idle seconds. Changed
+launch environments retire the connection; a failed operation is not silently
+replayed. Protocol errors never print token-bearing RPC bodies or CLI stderr.
+
+Every model operation injects the authoritative native transcript with
+`thread/inject_items`, preserving roles, call IDs, images, and available encrypted
+reasoning signatures. There is no second persisted conversation or unstable
+`thread/resume.history` dependency. This also covers restart, compaction, model
+switches and delayed learner answers. Fresh threads and full replay have overhead;
+no improvement in latency, cache hit rate or token consumption is promised.
+
+Current LearnHarness tool schemas are registered in the `learnharness` namespace.
+A matching `item/tool/call` request admits one tool to Pi, then interrupts the
+Codex turn without acknowledging the call. Pi validates and executes the tool;
+the next model operation receives its actual result. Questions therefore wait
+for the learner in LearnHarness, not in a long-lived CLI tool request. Parallel
+tool intents are serialized: later, unadmitted calls from the cancelled Codex
+turn do not execute. Background call budgets and stop-after-submit remain owned
+by Pi.
+
+Process-local settings disable shell, web, apps, hooks, plugins, skills
+instructions, goals and other agent tools. Configured MCP servers are disabled
+explicitly. The working directory is empty and threads request read-only
+sandboxing. Native managed requirements can reject this setup. This integration
+does not provide an independent OS security boundary.
+
+Usage comes from the fresh thread's cumulative token totals, including partial
+responses before interruption. Cached input is subtracted from fresh input;
+reasoning is a subset of output. Only a native `modelContextWindow` report supplies
+the context denominator; the catalog reports unknown limits and prices.
+
+## Verification
+
+The normal test suite uses executable JSON-RPC fixtures, including the real chat
+handler's question/answer flow across a CLI restart. With a compatible installed
+CLI, an additional offline protocol gate runs native tool handling, replay,
+account-independent proxy routing, usage and ephemeral-history checks:
+
+```bash
+node --import tsx scripts/smoke-codex-cli.mts
+```
+
+This gate substitutes account admission and a local model/proxy fixture. It does
+not exercise a real subscription, entitlement, hosted routing service or paid
+inference. See OpenAI's [App Server reference](https://learn.chatgpt.com/docs/app-server)
+and [authentication reference](https://learn.chatgpt.com/docs/auth).

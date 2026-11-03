@@ -5,6 +5,7 @@
  */
 
 export * from "./chat-handler.ts";
+export { codexCliStatusResponse } from "./codex-cli.ts";
 export * from "./events-stream.ts";
 export * from "./chats.ts";
 export * from "./graph.ts";
