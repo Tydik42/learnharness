@@ -17,7 +17,18 @@ node scripts/build-server.mjs  # prepare standalone static assets and validate t
 LH_DATA_DIR="$PWD/data" LH_AUTH_FILE="$PWD/auth.json" node .next/standalone/server.js
 
 npm run desktop:dev    # Next dev + Electron pointed at localhost:3000
+npm run desktop:start  # prepared production server + Electron, one terminal
 ```
+
+For daily use after preparing the standalone build, `npm run desktop:start`
+starts the server on `127.0.0.1:3000`, waits for readiness, and opens Electron.
+It uses the repository's `data/` and `auth.json` unless `LH_DATA_DIR` or
+`LH_AUTH_FILE` overrides them. `PORT` selects a different port. Closing Electron
+stops the server started by this command. If LearnHarness already responds on
+that port, the command opens its window and leaves that existing server running
+afterwards; that server retains its original profile and launch environment.
+Proxy wrappers can surround the whole command, for example
+`vpn-run npm run desktop:start`.
 
 `npm run dev`, `npm start`, and the generated standalone `server.js` start a web
 server; they do not open a desktop window. Open the printed URL in a browser, or

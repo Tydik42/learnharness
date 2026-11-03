@@ -56,8 +56,21 @@ apply to a direct executable spawn. An executable wrapper on `PATH` can be used
 when separate CLI routing is required; it must invoke the real binary by an
 absolute path to avoid recursion.
 
-For a prepared production build from source, use Next's generated standalone
-entrypoint. From the repository root, with the default repository profile:
+For a prepared production build from source, start the server and desktop window
+together from the repository root:
+
+```bash
+vpn-run npm run desktop:start
+```
+
+This waits for server readiness and uses the repository's existing profile.
+Closing Electron stops the server it started. If LearnHarness is already running
+on port 3000, it opens that server instead and leaves it running afterwards.
+An existing server retains its original proxy environment; restart it through
+`vpn-run` if it was originally started without the proxy.
+
+To run only the server, use Next's generated standalone entrypoint. From the
+repository root, with the default repository profile:
 
 ```bash
 vpn-run env HOSTNAME=127.0.0.1 LH_DATA_DIR="$PWD/data" LH_AUTH_FILE="$PWD/auth.json" \
