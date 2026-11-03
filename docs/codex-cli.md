@@ -56,6 +56,18 @@ apply to a direct executable spawn. An executable wrapper on `PATH` can be used
 when separate CLI routing is required; it must invoke the real binary by an
 absolute path to avoid recursion.
 
+For a prepared production build from source, use Next's generated standalone
+entrypoint. From the repository root, with the default repository profile:
+
+```bash
+vpn-run env HOSTNAME=127.0.0.1 LH_DATA_DIR="$PWD/data" LH_AUTH_FILE="$PWD/auth.json" \
+  node .next/standalone/server.js
+```
+
+Prepare a fresh build with `npm run build` and `node scripts/build-server.mjs`.
+Use your existing absolute data/auth paths instead if they differ. The legacy
+`npm start` runs `next start`, which warns about this project's standalone output.
+
 ## Implementation
 
 The shared engine factory routes `codex-cli` pins to the stream adapter. An

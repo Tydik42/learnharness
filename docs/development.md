@@ -13,10 +13,20 @@ npm ci                 # install the locked dependencies
 npm run dev            # Next development server, normally http://localhost:3000
 
 npm run build          # production Next build, including standalone output
-npm start              # serve the production build with Next
+node scripts/build-server.mjs  # prepare standalone static assets and validate the payload
+LH_DATA_DIR="$PWD/data" LH_AUTH_FILE="$PWD/auth.json" node .next/standalone/server.js
 
 npm run desktop:dev    # Next dev + Electron pointed at localhost:3000
 ```
+
+The configuration uses `output: "standalone"`. The legacy `npm start` command
+invokes `next start`, which can start serving but prints Next's standalone
+warning. Use the generated `server.js` above for the standalone runtime. It
+changes its working directory to the payload, so pass absolute `LH_DATA_DIR`
+and `LH_AUTH_FILE` paths to retain the repository's existing profile (or use your
+own configured paths). Pass runtime environment variables explicitly; development
+`.env.local` files are deliberately excluded from the packaged payload. `PORT`
+and `HOSTNAME` control the standalone listener.
 
 No API key is required just to start the UI. Configure a provider/connection and the strong, cheap and vision model slots in Settings before model-driven use. There are no factory model choices. OpenRouter is one supported API provider, **not a required gateway for all calls**. Existing sessions keep their explicit conversation model; background roles use their own settings resolution.
 
