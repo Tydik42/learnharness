@@ -15,10 +15,15 @@ export const CODEX_CONFIG = {
 	include_environment_context: false, include_permissions_instructions: false,
 	include_collaboration_mode_instructions: false, include_apps_instructions: false,
 	skills: { include_instructions: false },
+	agents: { enabled: false },
 	features: {
 		shell_tool: false, shell_snapshot: false, apps: false, hooks: false, plugins: false,
-		remote_plugin: false, multi_agent: false, memories: false, memory_tool: false,
-		goals: false, code_mode: false, code_mode_host: false, view_image: false,
+		remote_plugin: false, multi_agent: false, multi_agent_v2: false, multi_agent_v2_dynamic_tools: false,
+		memories: false, memory_tool: false,
+		// Model catalogs can require Code Mode even when its feature is off.
+		// Keep its native host available, but expose LH calls directly so Pi
+		// still owns execution, question suspension and transcript replay.
+		goals: false, code_mode: { enabled: false, direct_only_tool_namespaces: ["learnharness"] }, code_mode_host: true, view_image: false,
 		image_generation: false, js_repl: false, tool_search: false, tool_suggest: false,
 		context_management: false, skip_host_skill_discovery: true,
 	},

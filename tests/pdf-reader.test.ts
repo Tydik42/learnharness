@@ -127,6 +127,20 @@ describe("pdf-reader source paths", () => {
 });
 
 describe("pdf-reader loop (faux engine)", () => {
+	for (const [pages, expected] of [["all", [1, 2, 3]], ["2,99", [2]]] as const) {
+		it(`extraction ${pages} counts pages delivered by the PDF tool`, async () => {
+			const engine = fauxEngine([
+				fauxAssistantMessage([fauxToolCall("pdf_info", {}, { id: "i1" })], { stopReason: "toolUse" }),
+				fauxAssistantMessage([fauxToolCall("pdf_extract", { pages }, { id: "e1" })], { stopReason: "toolUse" }),
+				fauxAssistantMessage([fauxText("Read the requested pages (p. 2).")]),
+			]);
+			const result = await runPdfReaderAgent({ path: FIXTURE, question: "Read these pages" }, { engine });
+			assert.equal(result.brief, "Read the requested pages (p. 2).");
+			assert.deepEqual(result.pagesRead, expected);
+			assert.deepEqual(result.pagesConsulted, expected);
+		});
+	}
+
 	it("triage → extract → final brief: pagesConsulted tracks the extract", async () => {
 		const engine = fauxEngine([
 			fauxAssistantMessage([fauxToolCall("pdf_info", {}, { id: "i1" })], { stopReason: "toolUse" }),

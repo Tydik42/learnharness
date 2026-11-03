@@ -117,10 +117,15 @@ turn do not execute. Background call budgets and stop-after-submit remain owned
 by Pi.
 
 Process-local settings disable shell, web, apps, hooks, plugins, skills
-instructions, goals and other agent tools. Configured MCP servers are disabled
-explicitly. The working directory is empty and threads request read-only
-sandboxing. Native managed requirements can reject this setup. This integration
-does not provide an independent OS security boundary.
+instructions, goals and both native multi-agent implementations. Configured MCP
+servers are disabled explicitly. Some native model catalogs require Code Mode
+even when its feature flag is off; the CLI's native Code Mode host therefore
+remains enabled. Its isolated JavaScript orchestration and clock helpers can be
+present. LearnHarness's namespace is direct-only: its tools are exposed directly
+to the model and excluded from nested JavaScript tool calls, preserving Pi's
+execution and transcript ownership. The working directory is empty and threads
+request read-only sandboxing. Native managed requirements can reject this setup.
+This integration does not provide an independent OS security boundary.
 
 Usage comes from the fresh thread's cumulative token totals, including partial
 responses before interruption. Cached input is subtracted from fresh input;
@@ -136,7 +141,13 @@ account-independent proxy routing, usage and ephemeral-history checks:
 
 ```bash
 node --import tsx scripts/smoke-codex-cli.mts
+node --import tsx scripts/smoke-codex-cli.mts --code-mode
 ```
+
+Both gates also drive the PDF reader's real text extraction and page rendering,
+including image replay into Codex. The Code Mode variant uses a synthetic
+catalog with Terra's required tool mode and executes a native host cell before
+the direct LearnHarness tool flow.
 
 This gate substitutes account admission and a local model/proxy fixture. It does
 not exercise a real subscription, entitlement, hosted routing service or paid

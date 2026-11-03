@@ -266,7 +266,11 @@ export async function runPdfReaderAgent(
 						opts.onActivity?.(`pdf_extract: ${spec}`);
 						const r = await pdfExtractText(pdfPath, spec);
 						toolResults.push(toolText(call.id, call.name, String(r)));
-						for (const p of specNumbers(spec, Infinity)) {
+						// Count only pages whose extraction actually reached the model.
+						// A requested "all" has no finite bound here, and explicit
+						// ranges can exceed the PDF or the output truncation limit.
+						for (const match of String(r).matchAll(/^--- Page ([1-9]\d*) ---$/gm)) {
+							const p = Number(match[1]);
 							consulted.add(p);
 							read.add(p);
 						}
