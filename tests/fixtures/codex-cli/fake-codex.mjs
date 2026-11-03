@@ -24,14 +24,30 @@ createInterface({ input: process.stdin }).on("line", line => {
 			break;
 		case "turn/start": {
 			const thread = threads.get(p.threadId); const turnId = thread.turnId;
-			reply({ turn: { id: turnId, status: "inProgress" } });
 			const event = (method, params = {}) => notify(method, { threadId: p.threadId, turnId, ...params });
 			const text = JSON.stringify(thread.items);
+			const replayEvents = text.includes("fixture:replay-events");
+			if (replayEvents) {
+				notify("rawResponseItem/completed", { threadId: p.threadId, turnId: "historical-turn", item: { type: "reasoning", id: "rs_historical", summary: [], encrypted_content: "historical-only" } });
+				for (const item of thread.items.filter(item => item.type === "reasoning")) event("rawResponseItem/completed", { item });
+				event("thread/tokenUsage/updated", { tokenUsage: { total: { inputTokens: 120, cachedInputTokens: 40, outputTokens: 12, reasoningOutputTokens: 5, totalTokens: 132 }, modelContextWindow: 256000 } });
+				event("rawResponseItem/completed", { item: { type: "reasoning", id: "rs_early_current", summary: [], encrypted_content: "new-current-reasoning" } });
+			}
+			reply({ turn: { id: turnId, status: "inProgress" } });
 			if (text.includes("fixture:malformed")) { process.stdout.write("not json\n"); break; }
 			const emit = () => {
 				if (thread.stopped) return;
+				if (text.includes("fixture:error-context")) {
+					const error = { message: "Your input exceeds the context window of this model.", codexErrorInfo: "badRequest", additionalDetails: "Bearer private-fixture-token /home/private/secret.json" };
+					event("error", { error, willRetry: false });
+					event("turn/completed", { turn: { id: turnId, status: "failed", error } }); return;
+				}
+				if (text.includes("fixture:failed-turn-only")) {
+					event("turn/completed", { turn: { id: turnId, status: "failed", error: { codexErrorInfo: "usageLimitExceeded", message: "private upstream diagnostics" } } }); return;
+				}
+				if (text.includes("fixture:retry-then-success")) event("error", { error: { codexErrorInfo: "serverOverloaded" }, willRetry: true });
 				if (text.includes("fixture:reasoning")) event("rawResponseItem/completed", { item: { type: "reasoning", id: "rs_fixture", summary: [], encrypted_content: "fixture-encrypted-reasoning" } });
-				event("thread/tokenUsage/updated", { tokenUsage: { total: { inputTokens: 120, cachedInputTokens: 40, outputTokens: 12, reasoningOutputTokens: 5, totalTokens: 132 }, modelContextWindow: 256000 } });
+				if (!replayEvents) event("thread/tokenUsage/updated", { tokenUsage: { total: { inputTokens: 120, cachedInputTokens: 40, outputTokens: 12, reasoningOutputTokens: 5, totalTokens: 132 }, modelContextWindow: 256000 } });
 				if (text.includes("fixture:tool") && !thread.items.some(item => item.type === "function_call_output")) {
 					const tool = thread.config.dynamicTools?.[0]?.tools?.some(tool => tool.name === "ask_user_question") ? "ask_user_question" : "ask";
 					event("item/started", { item: { type: "dynamicToolCall", id: "call-fixture", tool, arguments: { question: "What is 2 + 2?" } } });

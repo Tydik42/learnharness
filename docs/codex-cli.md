@@ -107,6 +107,11 @@ reasoning signatures. There is no second persisted conversation or unstable
 switches and delayed learner answers. Fresh threads and full replay have overhead;
 no improvement in latency, cache hit rate or token consumption is promised.
 
+Only events belonging to the turn returned by `turn/start` become new output.
+Historical raw notifications and reasoning IDs already supplied in the input
+are ignored. Replay also removes duplicate reasoning IDs left by older adapter
+versions, without rewriting saved conversations or dropping learner-facing text.
+
 Current LearnHarness tool schemas are registered in the `learnharness` namespace.
 A matching `item/tool/call` request admits one tool to Pi, then interrupts the
 Codex turn without acknowledging the call. Pi validates and executes the tool;
@@ -132,6 +137,10 @@ responses before interruption. Cached input is subtracted from fresh input;
 reasoning is a subset of output. Only a native `modelContextWindow` report supplies
 the context denominator; the catalog reports unknown limits and prices.
 
+Failures distinguish context overflow, usage/rate limits, authentication, model
+availability and upstream HTTP failures using native error classifications.
+Upstream diagnostic bodies, credentials and local paths are not shown.
+
 ## Verification
 
 The normal test suite uses executable JSON-RPC fixtures, including the real chat
@@ -148,6 +157,8 @@ Both gates also drive the PDF reader's real text extraction and page rendering,
 including image replay into Codex. The Code Mode variant uses a synthetic
 catalog with Terra's required tool mode and executes a native host cell before
 the direct LearnHarness tool flow.
+Both variants also replay deliberately duplicated reasoning signatures and check
+that historical notifications cannot become new assistant output.
 
 This gate substitutes account admission and a local model/proxy fixture. It does
 not exercise a real subscription, entitlement, hosted routing service or paid

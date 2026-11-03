@@ -37,6 +37,8 @@ const server = createServer(async (request, response) => {
 		assert(names.every((name: string) => ["exec", "wait", "clock", "learnharness"].includes(name)), "no shell, apps or native subagents may be exposed");
 	} else assert.deepEqual(names, ["learnharness"]);
 	assert(!JSON.stringify(input.input).includes("skills_instructions"));
+	const replayed = input.input.filter((item: { type: string }) => item.type === "reasoning");
+	assert.equal(new Set(replayed.map((item: { id: string }) => item.id)).size, replayed.length, "native replay must not contain duplicate reasoning IDs");
 	const call = (name: string, args: object, id = "call_native") => ({ type: "function_call", id: `fc_${id}`, call_id: id, namespace: "learnharness", name, arguments: JSON.stringify(args), status: "completed" });
 	const answer = (text: string) => ({ type: "message", id: "msg_native", role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] });
 	let item;
@@ -70,11 +72,14 @@ const server = createServer(async (request, response) => {
 		assert(input.input.some((item: { type: string; namespace: string }) => item.type === "function_call" && item.namespace === "learnharness"));
 		assert(input.input.some((item: { type: string }) => item.type === "function_call_output"));
 	}
-	const result = { id: `resp_${requests}_${pdfRequests}`, object: "response", created_at: 1, status: "completed", output: [item], usage: { input_tokens: 100, output_tokens: 10, total_tokens: 110, input_tokens_details: { cached_tokens: 25 }, output_tokens_details: { reasoning_tokens: 2 } } };
+	const reasoning = { type: "reasoning", id: `rs_native_${requests}_${pdfRequests}`, summary: [], encrypted_content: `synthetic-reasoning-${requests}-${pdfRequests}` };
+	const result = { id: `resp_${requests}_${pdfRequests}`, object: "response", created_at: 1, status: "completed", output: [reasoning, item], usage: { input_tokens: 100, output_tokens: 10, total_tokens: 110, input_tokens_details: { cached_tokens: 25 }, output_tokens_details: { reasoning_tokens: 2 } } };
 	response.writeHead(200, { "content-type": "text/event-stream" });
 	for (const event of [{ type: "response.created", response: { ...result, status: "in_progress", output: [] } },
-		{ type: "response.output_item.added", output_index: 0, item: { ...item, status: "in_progress" } },
-		{ type: "response.output_item.done", output_index: 0, item }, { type: "response.completed", response: result }]) {
+		...result.output.flatMap((entry, output_index) => [
+			{ type: "response.output_item.added", output_index, item: { ...entry, status: "in_progress" } },
+			{ type: "response.output_item.done", output_index, item: entry },
+		]), { type: "response.completed", response: result }]) {
 		response.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
 	}
 	response.end();
@@ -117,12 +122,16 @@ try {
 	const first = await firstStream.result();
 	assert.equal(first.stopReason, "toolUse", first.errorMessage);
 	assert.equal(requests, codeMode ? 2 : 1);
-	const secondStream = stream(model, normalizeContext({ messages: [...context.messages, first, { role: "toolResult", toolCallId: "call_native", toolName: "ask", content: [{ type: "text", text: "4" }], isError: false, timestamp: 2 }] }), { reasoning: "low", signal: AbortSignal.timeout(15_000) });
+	const firstReasoning = first.content.filter(block => block.type === "thinking" && block.thinkingSignature);
+	assert.equal(firstReasoning.length, codeMode ? 2 : 1, "new native reasoning must be retained");
+	const polluted = { ...first, content: [...first.content, ...firstReasoning] };
+	const secondStream = stream(model, normalizeContext({ messages: [...context.messages, polluted, { role: "toolResult", toolCallId: "call_native", toolName: "ask", content: [{ type: "text", text: "4" }], isError: false, timestamp: 2 }] }), { reasoning: "low", signal: AbortSignal.timeout(15_000) });
 	for await (const _ of secondStream) { /* Wait through native cleanup. */ }
 	const second = await secondStream.result();
 	assert.equal(second.stopReason, "stop", second.errorMessage);
 	assert.equal(requests, codeMode ? 3 : 2);
 	assert(second.content.some(block => block.type === "text" && block.text === "Correct: 4."));
+	assert.equal(second.content.filter(block => block.type === "thinking" && block.thinkingSignature).length, 1, "replayed input reasoning must not be appended as new output");
 	assert.equal(second.usage.input, 75); assert.equal(second.usage.cacheRead, 25);
 	const pdf = await runPdfReaderAgent({ path: fileURLToPath(new URL("../tests/fixtures/sample-3page.pdf", import.meta.url)), question: "Прочитай документ, включая изображение первой страницы." }, {
 		engine: { model, streamFn: stream, level: "low" }, abortSignal: AbortSignal.timeout(30_000),

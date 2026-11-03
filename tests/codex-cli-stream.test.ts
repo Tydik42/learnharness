@@ -11,6 +11,7 @@ import { createCodexRuntime, codexEnvironment } from "../src/agent/codex-cli/run
 import { createCodexStream } from "../src/agent/codex-cli/stream.ts";
 import { codexHistory } from "../src/agent/codex-cli/transcript.ts";
 import { setCodexModels, codexModels } from "../src/agent/codex-cli/provider.ts";
+import { codexFailureMessage } from "../src/agent/codex-cli/errors.ts";
 
 const fixture = new URL("./fixtures/codex-cli/fake-codex.mjs", import.meta.url).pathname;
 setCodexModels([{ id: "picker", model: "fixture-model", displayName: "Fixture", hidden: false,
@@ -117,6 +118,51 @@ test("encrypted reasoning survives a native replay without being exposed as pros
 	assert.equal(thinking?.type === "thinking" && thinking.thinking, "");
 	assert.match(thinking?.type === "thinking" ? thinking.thinkingSignature ?? "" : "", /fixture-encrypted-reasoning/);
 	assert(codexHistory(model, context("fixture:reasoning", [result])).some(item => (item as { type?: string }).type === "reasoning"));
+});
+
+test("replay removes duplicate reasoning IDs from older records without changing messages", async t => {
+	const f = setup(t);
+	const first = await f.stream(model, context("fixture:reasoning"), {}).result();
+	const later = { ...structuredClone(first), timestamp: first.timestamp + 1 };
+	const transcript = context("fixture:text", [first, later]);
+	const before = structuredClone(transcript);
+	const history = codexHistory(model, transcript) as { type: string; id?: string }[];
+	assert.equal(history.filter(item => item.type === "reasoning").length, 1);
+	assert.equal(history.filter(item => item.type === "message" && item.id === "msg-fixture").length, 2, "reasoning deduplication must not delete learner-facing prose");
+	assert.deepEqual(transcript, before);
+});
+
+test("historical notifications cannot establish a new turn or duplicate its input reasoning", async t => {
+	const f = setup(t);
+	const prior = await f.stream(model, context("fixture:reasoning"), {}).result();
+	const result = await f.stream(model, context("fixture:replay-events", [prior]), {}).result();
+	assert.equal(result.stopReason, "stop", result.errorMessage);
+	const signatures = result.content.flatMap(block => block.type === "thinking" && block.thinkingSignature ? [JSON.parse(block.thinkingSignature).id] : []);
+	assert.deepEqual(signatures, ["rs_early_current"], "only newly generated reasoning belongs to this assistant message");
+	assert.equal(result.usage.input, 80, "current-turn usage arriving before the start response must survive");
+	assert.equal(result.usage.cacheRead, 40);
+});
+
+test("native errors identify context overflow and limits without exposing diagnostic bodies", async t => {
+	const f = setup(t);
+	const contextError = await f.stream(model, context("fixture:error-context"), {}).result();
+	assert.equal(contextError.stopReason, "error");
+	assert.match(contextError.errorMessage!, /context window exceeded/);
+	assert(!/private|Bearer|secret/.test(contextError.errorMessage!));
+	const limit = await f.stream(model, context("fixture:failed-turn-only"), {}).result();
+	assert.equal(limit.stopReason, "error");
+	assert.match(limit.errorMessage!, /usage limit reached/);
+	assert(!limit.errorMessage!.includes("private"));
+	assert.equal((await f.stream(model, context("fixture:retry-then-success"), {}).result()).stopReason, "stop", "recoverable errors must not terminate native retries");
+});
+
+test("structured native diagnostics preserve safe classifications and HTTP status only", () => {
+	for (const [info, expected] of [["contextWindowExceeded", /context window/], ["unauthorized", /authentication/], ["modelNotFound", /selected model/], ["rateLimitExceeded", /rate limit/]] as const) {
+		assert.match(codexFailureMessage({ codexErrorInfo: info, message: "Bearer private-fixture-token" }), expected);
+	}
+	assert.match(codexFailureMessage({ codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 502 } } }), /HTTP 502/);
+	assert.match(codexFailureMessage({ codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 400 } }, additionalDetails: '{"code":"context_length_exceeded"}' }), /context window exceeded/);
+	assert(!codexFailureMessage({ message: "Bearer secret", additionalDetails: "/home/private/key.json" }).includes("secret"));
 });
 
 test("launch environment strips LearnHarness-only controls without changing CLI home", () => {

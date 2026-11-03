@@ -6,6 +6,7 @@ import { getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai/u
 import { codexHistory } from "./transcript.ts";
 import { codexRuntime, requireCodexChatGPT, type createCodexRuntime } from "./runtime.ts";
 import type { RpcMessage } from "./rpc.ts";
+import { codexFailureMessage } from "./errors.ts";
 
 type Output = AssistantMessage & { cliContextWindow?: number };
 type Runtime = ReturnType<typeof createCodexRuntime>;
@@ -52,7 +53,12 @@ async function run(runtime: Runtime, model: Model<Api>, context: TranscriptConte
 		});
 		threadId = result.thread.id;
 		const currentThread = threadId;
-		await rpc.request("thread/inject_items", { threadId, items: codexHistory(model, context) });
+		const history = codexHistory(model, context);
+		const replayedReasoning = new Set(history.flatMap(value => {
+			const item = value as { type?: string; id?: string };
+			return item.type === "reasoning" && typeof item.id === "string" ? [item.id] : [];
+		}));
+		await rpc.request("thread/inject_items", { threadId, items: history });
 		options?.signal?.throwIfAborted();
 		let settle!: () => void;
 		const done = new Promise<void>(resolve => { settle = resolve; });
@@ -74,13 +80,13 @@ async function run(runtime: Runtime, model: Model<Api>, context: TranscriptConte
 			if (block.type === "text") { block.text += delta; stream.push({ type: "text_delta", contentIndex: index, delta, partial: output }); }
 			else if (block.type === "thinking") { block.thinking += delta; stream.push({ type: "thinking_delta", contentIndex: index, delta, partial: output }); }
 		};
-		removeListener = rpc.listen((message: RpcMessage) => {
+		const handleMessage = (message: RpcMessage) => {
 			try {
 				if (message.method === "connection/closed") { failure ??= new Error("Codex CLI stopped before completing the response."); settle(); return; }
 				const p = message.params;
 				if (!p || p.threadId !== currentThread) return;
-				if (typeof p.turnId === "string") turnId ??= p.turnId;
-				if (p.turnId && turnId && p.turnId !== turnId) return;
+				const eventTurn = typeof p.turnId === "string" ? p.turnId : (p.turn as { id?: string } | undefined)?.id;
+				if (eventTurn && eventTurn !== turnId) return;
 				if (message.id !== undefined) {
 					if (message.method !== "item/tool/call" || p.namespace !== "learnharness" || !byName.has(String(p.tool)) || typeof p.callId !== "string"
 						|| !p.arguments || typeof p.arguments !== "object" || Array.isArray(p.arguments)) {
@@ -110,7 +116,8 @@ async function run(runtime: Runtime, model: Model<Api>, context: TranscriptConte
 				}
 				if (message.method === "rawResponseItem/completed" && !hasTool) {
 					const item = p.item as { type?: string; id?: string; encrypted_content?: string } | undefined;
-					if (item?.type === "reasoning" && typeof item.encrypted_content === "string" && item.encrypted_content) {
+					if (item?.type === "reasoning" && typeof item.id === "string" && !replayedReasoning.has(item.id)
+						&& typeof item.encrypted_content === "string" && item.encrypted_content) {
 						const key = `${item.id}:0`;
 						if (!blocks.has(key)) append(key, "thinking", "");
 						const block = output.content[blocks.get(key)!];
@@ -129,17 +136,33 @@ async function run(runtime: Runtime, model: Model<Api>, context: TranscriptConte
 					if (Number.isSafeInteger(usage.modelContextWindow) && usage.modelContextWindow! > 0) output.cliContextWindow = usage.modelContextWindow;
 				}
 				if (message.method === "turn/completed") {
-					const turn = p.turn as { status?: string };
+					const turn = p.turn as { status?: string; error?: unknown };
 					if (turn.status === "completed") completed = true;
-					else if (!hasTool) failure ??= new Error("Codex did not complete the response. Check CLI account access and usage limits.");
+					else if (!hasTool) failure ??= new Error(turn.error ? codexFailureMessage(turn.error) : "Codex did not complete the response. Retry the operation.");
 					settle();
 				}
-				if (message.method === "error" && p.willRetry !== true) fail("Codex request failed. Check CLI account access, model availability, and usage limits.");
+				if (message.method === "error" && p.willRetry !== true) fail(codexFailureMessage(p.error));
 			} catch { fail("Codex returned an invalid protocol response."); }
+		};
+		// Replayed notifications may arrive after inject_items responds. Only
+		// turn/start's result establishes the owning turn; preserve early live
+		// events until that response rather than adopting a historical turn ID.
+		let starting = true;
+		const early: RpcMessage[] = [];
+		removeListener = rpc.listen(message => {
+			if (message.method === "connection/closed") { handleMessage(message); return; }
+			if (message.params?.threadId !== currentThread) return;
+			if (starting) {
+				if (early.length >= 2048) { fail("Codex sent too many events before starting the response."); return; }
+				early.push(message);
+			} else handleMessage(message);
 		});
 		timer = setTimeout(() => fail("Codex response timed out. Retry when ready."), 10 * 60_000);
 		const started = await rpc.request<{ turn: { id: string } }>("turn/start", { threadId, input: [], effort: options?.reasoning ?? "none" });
 		turnId = started.turn.id;
+		starting = false;
+		for (const message of early) handleMessage(message);
+		early.length = 0;
 		if (options?.signal?.aborted) abort();
 		await done;
 		if (failure) throw failure;
