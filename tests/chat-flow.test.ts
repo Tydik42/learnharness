@@ -601,11 +601,9 @@ describe("teacher chat flow (scripted model)", () => {
 
 	it("an arrived-but-empty STREAMING message projects the thinking row; a settled empty one stays hidden (optimistic round 3)", () => {
 		const emptyArrived: LhMessage = {
+			...fauxAssistantMessage([], { stopReason: "pending" }),
 			id: "a_empty",
-			role: "assistant",
-			content: [],
-			stopReason: "stop",
-		} as never;
+		};
 		const live = {
 			executions: new Map(),
 			inFlight: true,
@@ -619,7 +617,7 @@ describe("teacher chat flow (scripted model)", () => {
 		assert.deepEqual(parts.map((p) => p.type), ["reasoning"], "empty streaming message = the thinking row");
 		assert.equal(parts[0]!.text, "", "empty until the first token lands");
 		// settled (no live window): presentation-only, hidden as always.
-		const settled = projectView([{ id: "u0", role: "user", content: "hi", timestamp: 1 } as never, emptyArrived]);
+		const settled = projectView([{ id: "u0", role: "user", content: "hi", timestamp: 1 } as never, { ...emptyArrived, stopReason: "stop" } as LhMessage]);
 		assert.equal(settled.length, 1, "a settled empty message renders nothing");
 	});
 

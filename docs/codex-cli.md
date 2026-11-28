@@ -136,6 +136,11 @@ Usage comes from the fresh thread's cumulative token totals, including partial
 responses before interruption. Cached input is subtracted from fresh input;
 reasoning is a subset of output. Only a native `modelContextWindow` report supplies
 the context denominator; the catalog reports unknown limits and prices.
+The same matching session report supplies the tutor's side-exchange context
+budget. Retry may look through local pre-dispatch budget refusals, but never
+through a real response without metadata or a compaction boundary.
+An interrupted operation can finish before the CLI reports usage, so recorded
+token totals can be incomplete; they are not a subscription-quota estimate.
 
 Failures distinguish context overflow, usage/rate limits, authentication, model
 availability and upstream HTTP failures using native error classifications.
